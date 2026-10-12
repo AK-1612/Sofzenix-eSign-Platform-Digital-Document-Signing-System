@@ -1,0 +1,30 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sofzenix-esign-web
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: sofzenix-esign-web
+  template:
+    metadata:
+      labels:
+        app: sofzenix-esign-web
+    spec:
+      containers:
+        - name: web
+          image: sofzenix/esign-web:latest
+          ports:
+            - containerPort: 3000
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: NEXT_PUBLIC_API_BASE_URL
+              value: https://api.sofzenix.dev/api/v1
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 10

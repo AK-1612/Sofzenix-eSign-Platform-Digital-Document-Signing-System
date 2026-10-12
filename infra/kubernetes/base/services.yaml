@@ -1,0 +1,42 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: sofzenix-esign-api
+spec:
+  selector:
+    app: sofzenix-esign-api
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sofzenix-esign-web
+spec:
+  selector:
+    app: sofzenix-esign-web
+  ports:
+    - port: 80
+      targetPort: 3000
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: sofzenix-documents-pvc
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 20Gi
+---
+# Create this Secret before deploying:
+#   kubectl create secret generic sofzenix-secrets \
+#     --from-literal=postgres-host=<host> \
+#     --from-literal=postgres-user=sofzenix \
+#     --from-literal=postgres-password=<password> \
+#     --from-literal=jwt-secret=<long-random-string> \
+#     --from-literal=smtp-host=<smtp-host> \
+#     --from-literal=smtp-username=<smtp-user> \
+#     --from-literal=smtp-password=<smtp-pass>

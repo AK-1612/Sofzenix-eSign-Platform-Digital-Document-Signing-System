@@ -1,0 +1,84 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sofzenix-esign-api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: sofzenix-esign-api
+  template:
+    metadata:
+      labels:
+        app: sofzenix-esign-api
+    spec:
+      containers:
+        - name: api
+          image: sofzenix/esign-api:latest
+          ports:
+            - containerPort: 8080
+          env:
+            - name: POSTGRES_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: sofzenix-secrets
+                  key: postgres-host
+            - name: POSTGRES_PORT
+              value: "5432"
+            - name: POSTGRES_DB
+              value: sofzenix_esign
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: sofzenix-secrets
+                  key: postgres-user
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: sofzenix-secrets
+                  key: postgres-password
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: sofzenix-secrets
+                  key: jwt-secret
+            - name: JWT_ISSUER
+              value: sofzenix-esign
+            - name: SMTP_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: sofzenix-secrets
+                  key: smtp-host
+            - name: SMTP_PORT
+              value: "587"
+            - name: SMTP_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: sofzenix-secrets
+                  key: smtp-username
+            - name: SMTP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: sofzenix-secrets
+                  key: smtp-password
+            - name: DOCUMENT_STORAGE_LOCAL_ROOT
+              value: /data/documents
+          volumeMounts:
+            - name: document-storage
+              mountPath: /data/documents
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 30
+      volumes:
+        - name: document-storage
+          persistentVolumeClaim:
+            claimName: sofzenix-documents-pvc

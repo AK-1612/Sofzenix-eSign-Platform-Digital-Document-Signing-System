@@ -1,0 +1,1143 @@
+openapi: 3.1.0
+info:
+  title: Sofzenix eSign Platform API
+  version: 0.2.0
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Local development
+paths:
+
+  # ── Health ──────────────────────────────────────────────────────────────────
+  /health:
+    get:
+      summary: Health check
+      tags: [Health]
+      responses:
+        "200":
+          description: API is healthy
+
+  # ── Auth ────────────────────────────────────────────────────────────────────
+  /auth/register:
+    post:
+      summary: Register an organization and its first admin user
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: Registered and authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "409":
+          description: Email already registered
+
+  /auth/login:
+    post:
+      summary: Login with email and password
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "401":
+          description: Invalid credentials
+
+  /auth/me:
+    get:
+      summary: Return the authenticated user claims
+      tags: [Auth]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Current authenticated user
+
+  # ── Documents ───────────────────────────────────────────────────────────────
+  /documents:
+    get:
+      summary: List documents visible to the current user
+      tags: [Documents]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Document list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DocumentSummary"
+    post:
+      summary: Upload a document (PDF or DOCX)
+      tags: [Documents]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: Document uploaded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentSummary"
+
+  /documents/{id}/content:
+    get:
+      summary: Stream the raw document bytes (authenticated)
+      tags: [Documents]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UuidId"
+      responses:
+        "200":
+          description: Document binary stream
+          content:
+            application/pdf: {}
+            application/vnd.openxmlformats-officedocument.wordprocessingml.document: {}
+
+  /documents/{id}/archive:
+    put:
+      summary: Archive a document (soft delete)
+      tags: [Documents]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UuidId"
+      responses:
+        "204":
+          description: Document archived
+
+  /documents/{id}:
+    delete:
+      summary: Mark a document as deleted
+      tags: [Documents]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UuidId"
+      responses:
+        "204":
+          description: Document deleted
+
+  # ── Dashboard ────────────────────────────────────────────────────────────────
+  /dashboard/summary:
+    get:
+      summary: Return dashboard metrics for the authenticated organization
+      tags: [Dashboard]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Dashboard summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardSummary"
+
+  # ── Signature Requests ──────────────────────────────────────────────────────
+  /signature-requests:
+    get:
+      summary: List signature requests for the authenticated organization
+      tags: [Signatures]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Signature request list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SignatureRequestSummary"
+    post:
+      summary: Create a signature request
+      tags: [Signatures]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSignatureRequest"
+      responses:
+        "201":
+          description: Signature workflow created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SignatureRequestSummary"
+
+  /signature-requests/{id}:
+    get:
+      summary: Get signature request details
+      tags: [Signatures]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UuidId"
+      responses:
+        "200":
+          description: Signature request details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SignatureRequestSummary"
+        "404":
+          description: Not found
+
+  # ── Signing Sessions (guest, no auth) ───────────────────────────────────────
+  /signing-sessions/{token}:
+    get:
+      summary: Open a guest signing session
+      tags: [Signing]
+      parameters:
+        - $ref: "#/components/parameters/TokenPath"
+      responses:
+        "200":
+          description: Signing session details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SigningSessionSummary"
+        "404":
+          description: Token invalid, expired, or already used
+
+  /signing-sessions/{token}/content:
+    get:
+      summary: Stream the document to the guest signer
+      tags: [Signing]
+      parameters:
+        - $ref: "#/components/parameters/TokenPath"
+      responses:
+        "200":
+          description: Document binary stream
+          content:
+            application/pdf: {}
+            application/vnd.openxmlformats-officedocument.wordprocessingml.document: {}
+
+  /signing-sessions/{token}/complete:
+    post:
+      summary: Complete a guest signing session
+      tags: [Signing]
+      parameters:
+        - $ref: "#/components/parameters/TokenPath"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompleteSigningRequest"
+      responses:
+        "200":
+          description: Signing session completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SigningSessionSummary"
+
+  /signing-sessions/{token}/reject:
+    post:
+      summary: Reject a guest signing session
+      tags: [Signing]
+      parameters:
+        - $ref: "#/components/parameters/TokenPath"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                comment:
+                  type: string
+      responses:
+        "200":
+          description: Signing session rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SigningSessionSummary"
+
+  # ── Verification ────────────────────────────────────────────────────────────
+  /verify/{code}:
+    get:
+      summary: Verify a signed document by its verification code
+      tags: [Verification]
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Verification result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerificationDetails"
+
+  # ── Templates ───────────────────────────────────────────────────────────────
+  /templates:
+    get:
+      summary: List active templates for the authenticated organization
+      tags: [Templates]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Template list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TemplateSummary"
+    post:
+      summary: Create a new template
+      tags: [Templates]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TemplateRequest"
+      responses:
+        "201":
+          description: Template created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TemplateSummary"
+
+  /templates/{id}:
+    put:
+      summary: Update a template
+      tags: [Templates]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UuidId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TemplateRequest"
+      responses:
+        "200":
+          description: Template updated
+    delete:
+      summary: Archive a template
+      tags: [Templates]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UuidId"
+      responses:
+        "204":
+          description: Template archived
+
+  # ── Audit ────────────────────────────────────────────────────────────────────
+  /audit/documents/{documentId}:
+    get:
+      summary: Get the hash-chained audit trail for a document
+      tags: [Audit]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: documentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Audit trail
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AuditEventSummary"
+
+  # ── Reports ──────────────────────────────────────────────────────────────────
+  /reports/summary:
+    get:
+      summary: Organization document and signature report summary
+      tags: [Reports]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Report summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportSummary"
+
+  /reports/export:
+    get:
+      summary: Export report as CSV
+      tags: [Reports]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: CSV download
+          content:
+            text/csv: {}
+
+  # ── Notifications ────────────────────────────────────────────────────────────
+  /notifications:
+    get:
+      summary: List pending signers for the organization
+      tags: [Notifications]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Pending signer list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PendingSignerInfo"
+
+  /notifications/send-reminder:
+    post:
+      summary: Send a reminder email to a pending signer
+      tags: [Notifications]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendReminderRequest"
+      responses:
+        "200":
+          description: Reminder sent
+
+  # ── Billing ──────────────────────────────────────────────────────────────────
+  /billing/subscriptions:
+    get:
+      summary: List available subscription plans
+      tags: [Billing]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Plan list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SubscriptionPlan"
+
+  /billing/my-plan:
+    get:
+      summary: Get the current organization subscription
+      tags: [Billing]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Current subscription
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrentSubscription"
+
+  /billing/checkout:
+    post:
+      summary: Initialize a checkout session for a plan upgrade
+      tags: [Billing]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckoutRequest"
+      responses:
+        "200":
+          description: Checkout session created
+
+  # ── Admin ─────────────────────────────────────────────────────────────────────
+  /admin/users:
+    get:
+      summary: List users in the authenticated organization (admin only)
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: User list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/UserSummary"
+
+  /admin/api-keys:
+    get:
+      summary: List active API keys for the organization
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: API key list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ApiKeySummary"
+    post:
+      summary: Generate a new API key
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  maxLength: 200
+      responses:
+        "201":
+          description: New API key — includes the full key value (shown once only)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedApiKey"
+
+  /admin/api-keys/{id}:
+    delete:
+      summary: Revoke an API key
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UuidId"
+      responses:
+        "204":
+          description: Key revoked
+
+  /admin/webhooks:
+    get:
+      summary: List active webhook subscriptions
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Webhook subscription list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WebhookSummary"
+    post:
+      summary: Register a new webhook endpoint
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateWebhookRequest"
+      responses:
+        "201":
+          description: Webhook registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookSummary"
+
+  /admin/webhooks/{id}:
+    delete:
+      summary: Delete a webhook subscription
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UuidId"
+      responses:
+        "204":
+          description: Webhook deleted
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    UuidId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    TokenPath:
+      name: token
+      in: path
+      required: true
+      schema:
+        type: string
+
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [organizationName, fullName, email, password]
+      properties:
+        organizationName:
+          type: string
+          maxLength: 200
+        fullName:
+          type: string
+          maxLength: 200
+        email:
+          type: string
+          format: email
+        mobile:
+          type: string
+          maxLength: 40
+        password:
+          type: string
+          format: password
+          minLength: 8
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+
+    AuthResponse:
+      type: object
+      properties:
+        accessToken:
+          type: string
+        tokenType:
+          type: string
+          example: Bearer
+        user:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            organizationId:
+              type: string
+              format: uuid
+            organizationName:
+              type: string
+            fullName:
+              type: string
+            email:
+              type: string
+              format: email
+            role:
+              type: string
+
+    DocumentSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        fileName:
+          type: string
+        contentType:
+          type: string
+        status:
+          type: string
+          enum: [DRAFT, PENDING_SIGNATURES, COMPLETED, EXPIRED, ARCHIVED, DELETED]
+        version:
+          type: integer
+        checksumSha256:
+          type: string
+        sizeBytes:
+          type: integer
+          format: int64
+        uploadedAt:
+          type: string
+          format: date-time
+
+    DashboardSummary:
+      type: object
+      properties:
+        totalDocuments:
+          type: integer
+          format: int64
+        pendingSignatures:
+          type: integer
+          format: int64
+        completedDocuments:
+          type: integer
+          format: int64
+        expiredRequests:
+          type: integer
+          format: int64
+        storageUsage:
+          type: string
+        recentActivities:
+          type: array
+          items:
+            type: string
+
+    CreateSignatureRequest:
+      type: object
+      required: [documentId, signingMode, recipients]
+      properties:
+        documentId:
+          type: string
+          format: uuid
+        signingMode:
+          type: string
+          enum: [SINGLE_SIGNER, SEQUENTIAL, PARALLEL]
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+        recipients:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/RecipientRequest"
+
+    RecipientRequest:
+      type: object
+      required: [name, email]
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        signingOrder:
+          type: integer
+          minimum: 1
+
+    SignatureRequestSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        documentId:
+          type: string
+          format: uuid
+        signingMode:
+          type: string
+          enum: [SINGLE_SIGNER, SEQUENTIAL, PARALLEL]
+        status:
+          type: string
+          enum: [DRAFT, SENT, VIEWED, PARTIALLY_SIGNED, COMPLETED, REJECTED, EXPIRED]
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        recipients:
+          type: array
+          items:
+            $ref: "#/components/schemas/RecipientSummary"
+
+    RecipientSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        signingOrder:
+          type: integer
+        status:
+          type: string
+          enum: [PENDING, VIEWED, SIGNED, REJECTED]
+        signingToken:
+          type: string
+          nullable: true
+          description: Plain token returned only at request creation time
+
+    SigningSessionSummary:
+      type: object
+      properties:
+        requestId:
+          type: string
+          format: uuid
+        documentId:
+          type: string
+          format: uuid
+        recipientId:
+          type: string
+          format: uuid
+        recipientName:
+          type: string
+        recipientEmail:
+          type: string
+          format: email
+        recipientStatus:
+          type: string
+          enum: [PENDING, VIEWED, SIGNED, REJECTED]
+        requestStatus:
+          type: string
+        comment:
+          type: string
+          nullable: true
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    CompleteSigningRequest:
+      type: object
+      properties:
+        signatureType:
+          type: string
+          enum: [DRAWN, TYPED, IMAGE, AADHAAR_ESIGN]
+          default: DRAWN
+        signatureData:
+          type: string
+          description: Base64-encoded canvas PNG, typed text, or image data URL
+        initials:
+          type: string
+          maxLength: 5
+        comment:
+          type: string
+
+    VerificationDetails:
+      type: object
+      properties:
+        valid:
+          type: boolean
+        verificationCode:
+          type: string
+        fileName:
+          type: string
+        signerName:
+          type: string
+        signerEmail:
+          type: string
+        status:
+          type: string
+        signedAt:
+          type: string
+        comment:
+          type: string
+          nullable: true
+        checksumSha256:
+          type: string
+
+    AuditEventSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        eventType:
+          type: string
+        resourceType:
+          type: string
+        resourceId:
+          type: string
+          format: uuid
+        ipAddress:
+          type: string
+          nullable: true
+        userAgent:
+          type: string
+          nullable: true
+        eventHash:
+          type: string
+        previousEventHash:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+
+    TemplateRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          maxLength: 300
+        description:
+          type: string
+          maxLength: 2000
+        category:
+          type: string
+          maxLength: 100
+
+    TemplateSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        category:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [ACTIVE, ARCHIVED]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    ReportSummary:
+      type: object
+      properties:
+        totalDocuments:
+          type: integer
+        completedSignatures:
+          type: integer
+        pendingSignatures:
+          type: integer
+        rejectedRequests:
+          type: integer
+        completionRatePercent:
+          type: number
+          format: double
+        monthlyMetrics:
+          type: array
+          items:
+            type: object
+            properties:
+              month:
+                type: string
+              total:
+                type: integer
+              completed:
+                type: integer
+
+    PendingSignerInfo:
+      type: object
+      properties:
+        recipientId:
+          type: string
+        requestId:
+          type: string
+        recipientName:
+          type: string
+        recipientEmail:
+          type: string
+        status:
+          type: string
+        documentName:
+          type: string
+
+    SendReminderRequest:
+      type: object
+      required: [requestId, recipientEmail]
+      properties:
+        requestId:
+          type: string
+        recipientEmail:
+          type: string
+          format: email
+
+    SubscriptionPlan:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        priceMonthly:
+          type: number
+        features:
+          type: string
+
+    CurrentSubscription:
+      type: object
+      properties:
+        planId:
+          type: string
+        planName:
+          type: string
+        status:
+          type: string
+        documentsUsed:
+          type: integer
+        documentQuota:
+          type: integer
+        renewsAt:
+          type: string
+        invoices:
+          type: array
+          items:
+            $ref: "#/components/schemas/Invoice"
+
+    Invoice:
+      type: object
+      properties:
+        invoiceNumber:
+          type: string
+        date:
+          type: string
+        amount:
+          type: string
+        status:
+          type: string
+
+    CheckoutRequest:
+      type: object
+      required: [planId]
+      properties:
+        planId:
+          type: string
+        paymentGateway:
+          type: string
+          enum: [STRIPE, RAZORPAY]
+
+    UserSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        fullName:
+          type: string
+        email:
+          type: string
+          format: email
+        mobile:
+          type: string
+          nullable: true
+        role:
+          type: string
+        status:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    ApiKeySummary:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        keyPrefix:
+          type: string
+          description: Truncated key prefix for display (e.g. sof_live_abc123...)
+        createdAt:
+          type: string
+        active:
+          type: boolean
+
+    CreatedApiKey:
+      allOf:
+        - $ref: "#/components/schemas/ApiKeySummary"
+        - type: object
+          properties:
+            fullKey:
+              type: string
+              description: Full API key — shown only once at creation time
+
+    WebhookSummary:
+      type: object
+      properties:
+        id:
+          type: string
+        targetUrl:
+          type: string
+        events:
+          type: array
+          items:
+            type: string
+        secretKey:
+          type: string
+          description: Truncated HMAC secret prefix
+        active:
+          type: boolean
+
+    CreateWebhookRequest:
+      type: object
+      required: [targetUrl, events]
+      properties:
+        targetUrl:
+          type: string
+          format: uri
+          maxLength: 2000
+        events:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            example: document.signed
