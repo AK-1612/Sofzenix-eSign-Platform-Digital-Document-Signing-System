@@ -47,6 +47,27 @@ public class PlatformUser {
     @Column(nullable = false)
     private Instant createdAt;
 
+    @Column(nullable = false)
+    private boolean emailVerified = false;
+
+    @Column(nullable = false)
+    private boolean mobileVerified = false;
+
+    @Column(nullable = false)
+    private boolean mfaEnabled = false;
+
+    @Column(length = 128)
+    private String otpCodeHash;
+
+    @Column
+    private Instant otpExpiresAt;
+
+    @Column(length = 128)
+    private String resetTokenHash;
+
+    @Column
+    private Instant resetTokenExpiresAt;
+
     protected PlatformUser() {
     }
 
@@ -96,5 +117,74 @@ public class PlatformUser {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public void updateRole(UserRole role) {
+        this.role = role;
+    }
+
+    public void updateStatus(UserStatus status) {
+        this.status = status;
+    }
+
+    public boolean isEmailVerified() {
+        return emailVerified;
+    }
+
+    public boolean isMobileVerified() {
+        return mobileVerified;
+    }
+
+    public boolean isMfaEnabled() {
+        return mfaEnabled;
+    }
+
+    public String getOtpCodeHash() {
+        return otpCodeHash;
+    }
+
+    public Instant getOtpExpiresAt() {
+        return otpExpiresAt;
+    }
+
+    public String getResetTokenHash() {
+        return resetTokenHash;
+    }
+
+    public Instant getResetTokenExpiresAt() {
+        return resetTokenExpiresAt;
+    }
+
+    public void setOtpChallenge(String otpCodeHash, Instant expiresAt) {
+        this.otpCodeHash = otpCodeHash;
+        this.otpExpiresAt = expiresAt;
+    }
+
+    public void clearOtpChallenge() {
+        this.otpCodeHash = null;
+        this.otpExpiresAt = null;
+    }
+
+    public void markEmailVerified() {
+        this.emailVerified = true;
+    }
+
+    public void markMobileVerified() {
+        this.mobileVerified = true;
+    }
+
+    public void setMfaEnabled(boolean mfaEnabled) {
+        this.mfaEnabled = mfaEnabled;
+    }
+
+    public void setResetToken(String resetTokenHash, Instant expiresAt) {
+        this.resetTokenHash = resetTokenHash;
+        this.resetTokenExpiresAt = expiresAt;
+    }
+
+    public void updatePasswordHash(String passwordHash) {
+        this.passwordHash = passwordHash;
+        this.resetTokenHash = null;
+        this.resetTokenExpiresAt = null;
     }
 }

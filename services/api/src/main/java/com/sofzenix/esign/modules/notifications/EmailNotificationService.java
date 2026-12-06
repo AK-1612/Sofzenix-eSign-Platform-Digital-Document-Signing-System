@@ -85,6 +85,11 @@ public class EmailNotificationService {
         send(ownerEmail, subject, body);
     }
 
+    @Async
+    public void sendEmail(String to, String subject, String text) {
+        send(to, subject, text);
+    }
+
     // ── Private helper ────────────────────────────────────────────────────────
 
     private void send(String to, String subject, String text) {

@@ -32,8 +32,46 @@ public class AuthController {
         return authService.login(request);
     }
 
+    @PostMapping("/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void logout(@AuthenticationPrincipal AuthenticatedUser user) {
+        authService.logout(user);
+    }
+
     @GetMapping("/me")
-    public AuthenticatedUser me(@AuthenticationPrincipal AuthenticatedUser user) {
-        return user;
+    public AuthResponse.UserProfile me(@AuthenticationPrincipal AuthenticatedUser user) {
+        return authService.profile(user);
+    }
+
+    @PostMapping("/otp/send")
+    public AuthService.ChallengeResponse sendOtp(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @RequestBody(required = false) AuthService.SendOtpRequest request) {
+        return authService.sendOtp(user, request == null ? new AuthService.SendOtpRequest("EMAIL") : request);
+    }
+
+    @PostMapping("/otp/verify")
+    public AuthResponse.UserProfile verifyOtp(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @Valid @RequestBody AuthService.VerifyOtpRequest request) {
+        return authService.verifyOtp(user, request);
+    }
+
+    @PostMapping("/forgot-password")
+    public AuthService.ChallengeResponse forgotPassword(@Valid @RequestBody AuthService.ForgotPasswordRequest request) {
+        return authService.forgotPassword(request);
+    }
+
+    @PostMapping("/reset-password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void resetPassword(@Valid @RequestBody AuthService.ResetPasswordRequest request) {
+        authService.resetPassword(request);
+    }
+
+    @PostMapping("/mfa/toggle")
+    public AuthResponse.UserProfile toggleMfa(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @RequestBody AuthService.MfaToggleRequest request) {
+        return authService.toggleMfa(user, request);
     }
 }

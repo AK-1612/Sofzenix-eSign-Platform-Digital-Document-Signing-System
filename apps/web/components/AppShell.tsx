@@ -10,6 +10,7 @@ import {
   FileClock,
   KeyRound,
   LayoutDashboard,
+  ShieldCheck,
   UsersRound
 } from "lucide-react";
 
@@ -22,6 +23,7 @@ const NAV_LINKS = [
   { href: "/reports", label: "Reports", icon: BarChart3 },
   { href: "/billing", label: "Billing", icon: CreditCard },
   { href: "/api-keys", label: "Developer API", icon: KeyRound },
+  { href: "/security", label: "Security & MFA", icon: ShieldCheck },
   { href: "/admin", label: "Admin", icon: UsersRound }
 ];
 

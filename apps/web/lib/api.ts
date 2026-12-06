@@ -9,17 +9,23 @@ export type DashboardSummary = {
   recentActivities: string[];
 };
 
+export type UserProfile = {
+  id: string;
+  organizationId: string;
+  organizationName: string;
+  fullName: string;
+  email: string;
+  role: string;
+  emailVerified?: boolean;
+  mobileVerified?: boolean;
+  mfaEnabled?: boolean;
+};
+
 export type AuthResponse = {
-  accessToken: string;
+  accessToken: string | null;
   tokenType: "Bearer";
-  user: {
-    id: string;
-    organizationId: string;
-    organizationName: string;
-    fullName: string;
-    email: string;
-    role: string;
-  };
+  mfaRequired?: boolean;
+  user: UserProfile;
 };
 
 export type RegisterPayload = {
@@ -33,6 +39,7 @@ export type RegisterPayload = {
 export type LoginPayload = {
   email: string;
   password: string;
+  otpCode?: string;
 };
 
 export type DocumentSummary = {
@@ -130,8 +137,9 @@ export async function fetchDashboardSummary(accessToken: string): Promise<Dashbo
   return apiGet<DashboardSummary>("/dashboard/summary", accessToken);
 }
 
-export async function fetchDocuments(accessToken: string): Promise<DocumentSummary[]> {
-  return apiGet<DocumentSummary[]>("/documents", accessToken);
+export async function fetchDocuments(accessToken: string, query?: string): Promise<DocumentSummary[]> {
+  const qs = query && query.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
+  return apiGet<DocumentSummary[]>(`/documents${qs}`, accessToken);
 }
 
 export async function fetchSignatureRequests(accessToken: string): Promise<SignatureRequestSummary[]> {
@@ -164,6 +172,10 @@ export async function rejectSigningSession(token: string, comment?: string): Pro
   return apiPostPublic<SigningSessionSummary>(`/signing-sessions/${token}/reject`, { comment });
 }
 
+export async function approveSigningSession(token: string, comment?: string): Promise<SigningSessionSummary> {
+  return apiPostPublic<SigningSessionSummary>(`/signing-sessions/${token}/approve`, { comment });
+}
+
 
 // ── Audit ────────────────────────────────────────────────────────────────────
 
@@ -191,8 +203,156 @@ export async function archiveTemplate(accessToken: string, id: string): Promise<
 
 // ── Admin ─────────────────────────────────────────────────────────────────────
 
+export type CreateAdminUserPayload = {
+  fullName: string;
+  email: string;
+  mobile?: string;
+  password: string;
+  role: string;
+};
+
 export async function fetchAdminUsers(accessToken: string): Promise<UserSummary[]> {
   return apiGet<UserSummary[]>("/admin/users", accessToken);
+}
+
+export async function createAdminUser(accessToken: string, payload: CreateAdminUserPayload): Promise<UserSummary> {
+  return apiPost<UserSummary>("/admin/users", payload, accessToken);
+}
+
+export async function updateAdminUserRole(accessToken: string, userId: string, role: string): Promise<UserSummary> {
+  return apiPatch<UserSummary>(`/admin/users/${userId}/role`, { role }, accessToken);
+}
+
+export async function updateAdminUserStatus(accessToken: string, userId: string, status: string): Promise<UserSummary> {
+  return apiPatch<UserSummary>(`/admin/users/${userId}/status`, { status }, accessToken);
+}
+
+// ── Notifications ─────────────────────────────────────────────────────────────
+
+export async function sendSigningReminder(
+  accessToken: string,
+  requestId: string,
+  recipientEmail: string
+): Promise<{ success: boolean; message: string; signingLink?: string }> {
+  return apiPost("/notifications/send-reminder", { requestId, recipientEmail }, accessToken);
+}
+
+// ── API Keys & Webhooks ───────────────────────────────────────────────────────
+
+export type ApiKeySummary = {
+  id: string;
+  name: string;
+  keyPrefix: string;
+  fullKey?: string;
+  createdAt: string;
+  active: boolean;
+};
+
+export type WebhookSummary = {
+  id: string;
+  targetUrl: string;
+  events: string[];
+  secretKey: string;
+  active: boolean;
+};
+
+export async function fetchApiKeys(accessToken: string): Promise<ApiKeySummary[]> {
+  return apiGet<ApiKeySummary[]>("/admin/api-keys", accessToken);
+}
+
+export async function createApiKey(accessToken: string, name: string): Promise<ApiKeySummary> {
+  return apiPost<ApiKeySummary>("/admin/api-keys", { name }, accessToken);
+}
+
+export async function revokeApiKey(accessToken: string, id: string): Promise<void> {
+  await apiDelete(`/admin/api-keys/${id}`, accessToken);
+}
+
+export async function fetchWebhooks(accessToken: string): Promise<WebhookSummary[]> {
+  return apiGet<WebhookSummary[]>("/admin/webhooks", accessToken);
+}
+
+export async function createWebhook(
+  accessToken: string,
+  targetUrl: string,
+  events: string[]
+): Promise<WebhookSummary> {
+  return apiPost<WebhookSummary>("/admin/webhooks", { targetUrl, events }, accessToken);
+}
+
+export async function deleteWebhook(accessToken: string, id: string): Promise<void> {
+  await apiDelete(`/admin/webhooks/${id}`, accessToken);
+}
+
+// ── Billing ───────────────────────────────────────────────────────────────────
+
+export type BillingInvoice = {
+  invoiceNumber: string;
+  date: string;
+  amount: string;
+  status: string;
+};
+
+export type SubscriptionSummary = {
+  planId: string;
+  planName: string;
+  status: string;
+  documentsUsed: number;
+  documentQuota: number;
+  renewsAt: string;
+  invoices: BillingInvoice[];
+};
+
+export type CheckoutResponse = {
+  success: boolean;
+  message: string;
+  checkoutUrl?: string | null;
+  subscription?: SubscriptionSummary;
+};
+
+export async function fetchMySubscription(accessToken: string): Promise<SubscriptionSummary> {
+  return apiGet<SubscriptionSummary>("/billing/my-plan", accessToken);
+}
+
+export async function checkoutPlan(accessToken: string, planId: string): Promise<CheckoutResponse> {
+  return apiPost<CheckoutResponse>("/billing/checkout", { planId, paymentGateway: "INTERNAL" }, accessToken);
+}
+
+// ── Reports ───────────────────────────────────────────────────────────────────
+
+export type MonthlyMetric = {
+  month: string;
+  total: number;
+  completed: number;
+};
+
+export type ReportSummary = {
+  totalDocuments: number;
+  completedSignatures: number;
+  pendingSignatures: number;
+  rejectedRequests: number;
+  completionRatePercent: number;
+  monthlyMetrics: MonthlyMetric[];
+};
+
+export async function fetchReportSummary(accessToken: string): Promise<ReportSummary> {
+  return apiGet<ReportSummary>("/reports/summary", accessToken);
+}
+
+export async function exportReportCsv(accessToken: string): Promise<Blob> {
+  const response = await fetch(`${API_BASE_URL}/reports/export`, {
+    headers: { Authorization: `Bearer ${accessToken}` }
+  });
+  if (!response.ok) throw new Error(`Export failed: ${response.status}`);
+  return response.blob();
+}
+
+export async function downloadDocumentContent(accessToken: string, id: string): Promise<Blob> {
+  const response = await fetch(`${API_BASE_URL}/documents/${id}/content`, {
+    headers: { Authorization: `Bearer ${accessToken}` }
+  });
+  if (!response.ok) throw new Error(`Download failed: ${response.status}`);
+  return response.blob();
 }
 
 export async function register(payload: RegisterPayload): Promise<AuthResponse> {
@@ -317,10 +477,170 @@ async function apiPut<T>(path: string, payload: unknown, accessToken: string): P
   return response.json() as Promise<T>;
 }
 
+async function apiPatch<T>(path: string, payload: unknown, accessToken: string): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`
+    },
+    body: JSON.stringify(payload)
+  });
+
+  if (!response.ok) {
+    throw new Error(`API request failed: ${response.status}`);
+  }
+
+  return response.json() as Promise<T>;
+}
+
 async function apiDelete(path: string, accessToken: string, method: "DELETE" | "PUT" = "DELETE"): Promise<void> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method,
     headers: { Authorization: `Bearer ${accessToken}` }
   });
   if (!response.ok) throw new Error(`API request failed: ${response.status}`);
+}
+
+// ── Auth Security (OTP, MFA, Password Reset, Logout) ─────────────────────────
+
+export type ChallengeResponse = {
+  message: string;
+  channel: string;
+  devCode: string | null;
+};
+
+export async function logoutSession(accessToken: string): Promise<void> {
+  await fetch(`${API_BASE_URL}/auth/logout`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}` }
+  }).catch(() => {});
+}
+
+export async function fetchProfile(accessToken: string): Promise<UserProfile> {
+  return apiGet<UserProfile>("/auth/me", accessToken);
+}
+
+export async function sendOtp(accessToken: string, channel: "EMAIL" | "MOBILE"): Promise<ChallengeResponse> {
+  return apiPost<ChallengeResponse>("/auth/otp/send", { channel }, accessToken);
+}
+
+export async function verifyOtp(accessToken: string, otpCode: string, channel: "EMAIL" | "MOBILE"): Promise<UserProfile> {
+  return apiPost<UserProfile>("/auth/otp/verify", { otpCode, channel }, accessToken);
+}
+
+export async function forgotPassword(email: string): Promise<ChallengeResponse> {
+  return apiPostPublic<ChallengeResponse>("/auth/forgot-password", { email });
+}
+
+export async function resetPassword(email: string, token: string, newPassword: string): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/auth/reset-password`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, token, newPassword })
+  });
+  if (!response.ok) throw new Error(`API request failed: ${response.status}`);
+}
+
+export async function toggleMfa(accessToken: string, enabled: boolean): Promise<UserProfile> {
+  return apiPost<UserProfile>("/auth/mfa/toggle", { enabled }, accessToken);
+}
+
+// ── Document Versions ────────────────────────────────────────────────────────
+
+export type DocumentVersionSummary = {
+  id: string;
+  versionNumber: number;
+  checksumSha256: string;
+  sizeBytes: number;
+  uploadedByName: string;
+  createdAt: string;
+};
+
+export async function fetchDocumentVersions(accessToken: string, documentId: string): Promise<DocumentVersionSummary[]> {
+  return apiGet<DocumentVersionSummary[]>(`/documents/${documentId}/versions`, accessToken);
+}
+
+export async function uploadDocumentVersion(accessToken: string, documentId: string, file: File): Promise<DocumentSummary> {
+  const body = new FormData();
+  body.append("file", file);
+  const response = await fetch(`${API_BASE_URL}/documents/${documentId}/versions`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}` },
+    body
+  });
+  if (!response.ok) throw new Error(`Version upload failed: ${response.status}`);
+  return response.json() as Promise<DocumentSummary>;
+}
+
+// ── Admin Overview, Monitoring, Banners, OAuth ───────────────────────────────
+
+export type AdminOverview = {
+  organizationId: string;
+  organizationName: string;
+  organizationStatus: string;
+  totalUsers: number;
+  totalDocuments: number;
+  storageBytes: number;
+  activeApiKeys: number;
+  activeWebhooks: number;
+  totalAuditEvents: number;
+};
+
+export type AuditLogEntry = {
+  id: string;
+  eventType: string;
+  resourceType: string;
+  resourceId: string;
+  ipAddress: string | null;
+  createdAt: string;
+};
+
+export type BannerSummary = {
+  id: string;
+  title: string;
+  message: string;
+  active: boolean;
+  createdAt: string;
+};
+
+export async function fetchActiveBanners(accessToken: string): Promise<BannerSummary[]> {
+  return apiGet<BannerSummary[]>("/banners/active", accessToken);
+}
+
+export async function fetchAdminOverview(accessToken: string): Promise<AdminOverview> {
+  return apiGet<AdminOverview>("/admin/overview", accessToken);
+}
+
+export async function fetchAdminDocuments(accessToken: string): Promise<DocumentSummary[]> {
+  return apiGet<DocumentSummary[]>("/admin/documents", accessToken);
+}
+
+export async function fetchAdminAuditLogs(accessToken: string): Promise<AuditLogEntry[]> {
+  return apiGet<AuditLogEntry[]>("/admin/audit-logs", accessToken);
+}
+
+export async function fetchAdminBanners(accessToken: string): Promise<BannerSummary[]> {
+  return apiGet<BannerSummary[]>("/admin/banners", accessToken);
+}
+
+export async function createAdminBanner(accessToken: string, title: string, message: string): Promise<BannerSummary> {
+  return apiPost<BannerSummary>("/admin/banners", { title, message }, accessToken);
+}
+
+export async function deactivateAdminBanner(accessToken: string, id: string): Promise<void> {
+  await apiDelete(`/admin/banners/${id}`, accessToken);
+}
+
+export async function exchangeOAuthToken(clientId: string, clientSecret: string): Promise<{
+  accessToken: string;
+  tokenType: string;
+  expiresIn: number;
+  scope: string;
+}> {
+  return apiPostPublic("/oauth/token", {
+    grantType: "client_credentials",
+    clientId,
+    clientSecret
+  });
 }

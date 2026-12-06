@@ -13,4 +13,8 @@ public interface AuditEventRepository extends JpaRepository<AuditEventRecord, UU
     List<AuditEventRecord> findByResourceTypeAndResourceIdOrderByCreatedAtAsc(String resourceType, UUID resourceId);
 
     List<AuditEventRecord> findTop5ByOrganization_IdOrderByCreatedAtDesc(UUID organizationId);
+
+    List<AuditEventRecord> findTop50ByOrganization_IdOrderByCreatedAtDesc(UUID organizationId);
+
+    long countByOrganization_Id(UUID organizationId);
 }

@@ -9,6 +9,9 @@ import com.sofzenix.esign.modules.signatures.SignatureRecipientRepository;
 import com.sofzenix.esign.modules.signatures.SignatureRecipientStatus;
 import com.sofzenix.esign.modules.signatures.SignatureRequestRecord;
 import com.sofzenix.esign.modules.signatures.SignatureRequestRepository;
+import com.sofzenix.esign.modules.signatures.SigningSessionTokenRecord;
+import com.sofzenix.esign.modules.signatures.SigningSessionTokenRepository;
+import com.sofzenix.esign.modules.signatures.SigningTokenService;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -30,17 +33,24 @@ public class NotificationController {
     private final EmailNotificationService emailNotificationService;
     private final SignatureRequestRepository requestRepository;
     private final SignatureRecipientRepository recipientRepository;
+    private final SigningSessionTokenRepository tokenRepository;
+    private final SigningTokenService tokenService;
 
     public NotificationController(
             EmailNotificationService emailNotificationService,
             SignatureRequestRepository requestRepository,
-            SignatureRecipientRepository recipientRepository) {
+            SignatureRecipientRepository recipientRepository,
+            SigningSessionTokenRepository tokenRepository,
+            SigningTokenService tokenService) {
         this.emailNotificationService = emailNotificationService;
         this.requestRepository = requestRepository;
         this.recipientRepository = recipientRepository;
+        this.tokenRepository = tokenRepository;
+        this.tokenService = tokenService;
     }
 
     /** List recent notifications — surfaced as the pending-signer summary for this org. */
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
     @GetMapping
     public List<PendingSignerInfo> listPendingSigners(@AuthenticationPrincipal AuthenticatedUser actor) {
         return requestRepository.findByOrganization_IdOrderByCreatedAtDesc(actor.organizationId())
@@ -60,6 +70,7 @@ public class NotificationController {
     }
 
     /** Send a reminder email to a pending signer. */
+    @org.springframework.transaction.annotation.Transactional
     @PostMapping("/send-reminder")
     @ResponseStatus(HttpStatus.OK)
     public SendReminderResponse sendReminder(
@@ -81,12 +92,12 @@ public class NotificationController {
                 .findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Pending recipient not found"));
 
-        // Signing link — build from base URL + a new token re-lookup via existing token hash.
-        // Tokens are stored hashed and the plain value is only returned at creation time,
-        // so reminders direct the signer to re-contact the sender for a fresh link.
-        // For MVP we emit the doc name + a contact prompt.
-        String signingLink = "Please contact " + request.getOrganization().getName()
-                + " to receive a fresh signing link for: " + request.getDocument().getFileName();
+        String plainToken = tokenService.createPlainToken();
+        tokenRepository.save(new SigningSessionTokenRecord(
+                target,
+                tokenService.hash(plainToken),
+                tokenService.expiryFromRequest(request)));
+        String signingLink = "http://localhost:3000/sign/" + plainToken;
 
         emailNotificationService.sendSigningReminder(
                 target.getName(),
@@ -95,7 +106,8 @@ public class NotificationController {
                 signingLink);
 
         return new SendReminderResponse(true,
-                "Reminder email dispatched to " + target.getEmail());
+                "Reminder email dispatched to " + target.getEmail(),
+                signingLink);
     }
 
     public record PendingSignerInfo(
@@ -110,5 +122,5 @@ public class NotificationController {
             @NotBlank String requestId,
             @NotBlank String recipientEmail) {}
 
-    public record SendReminderResponse(boolean success, String message) {}
+    public record SendReminderResponse(boolean success, String message, String signingLink) {}
 }

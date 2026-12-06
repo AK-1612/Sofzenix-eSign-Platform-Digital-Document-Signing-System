@@ -7,4 +7,9 @@ spring:
     enabled: false
   jpa:
     hibernate:
-      ddl-auto: none
+      ddl-auto: create-drop
+
+app:
+  storage:
+    documents:
+      local-root: target/test-uploads

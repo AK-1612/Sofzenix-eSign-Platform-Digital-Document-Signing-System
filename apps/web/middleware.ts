@@ -1,15 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 
 // Routes that do not require authentication
-const PUBLIC_PATHS = new Set(["/login", "/register"]);
-// Guest signing is always public — matches /sign/<anything>
+const PUBLIC_PATHS = new Set(["/login", "/register", "/forgot-password"]);
+// Guest signing and QR verification are always public
 const SIGN_PREFIX = "/sign/";
+const VERIFY_PREFIX = "/verify/";
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Always allow public paths and the signing flow
-  if (PUBLIC_PATHS.has(pathname) || pathname.startsWith(SIGN_PREFIX)) {
+  // Always allow public paths and the signing/verification flows
+  if (PUBLIC_PATHS.has(pathname) || pathname.startsWith(SIGN_PREFIX) || pathname.startsWith(VERIFY_PREFIX)) {
     return NextResponse.next();
   }
 

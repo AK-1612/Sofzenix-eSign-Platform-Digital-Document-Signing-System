@@ -2,78 +2,102 @@
 
 import { useEffect, useState } from "react";
 import AppShell from "../../components/AppShell";
-import { KeyRound, Plus, Webhook } from "lucide-react";
+import { Copy, KeyRound, Plus, Trash2, Webhook } from "lucide-react";
+import {
+  ApiKeySummary,
+  createApiKey,
+  createWebhook,
+  deleteWebhook,
+  fetchApiKeys,
+  fetchWebhooks,
+  revokeApiKey,
+  WebhookSummary
+} from "../../lib/api";
 import { getAccessToken } from "../../lib/session";
 
-type ApiKey = {
-  id: string;
-  name: string;
-  keyPrefix: string;
-  createdAt: string;
-  active: boolean;
-};
-
-type WebhookSub = {
-  id: string;
-  targetUrl: string;
-  events: string[];
-  secretKey: string;
-  active: boolean;
-};
-
 export default function ApiKeysPage() {
-  const [keys, setKeys] = useState<ApiKey[]>([
-    { id: "key-1", name: "Production API Key", keyPrefix: "sof_live_98a7f...3b1", createdAt: "2026-08-01", active: true }
-  ]);
-  const [webhooks, setWebhooks] = useState<WebhookSub[]>([
-    { id: "wh-1", targetUrl: "https://api.mycompany.com/esign-events", events: ["document.signed", "document.completed"], secretKey: "whsec_8841a...", active: true }
-  ]);
-
+  const [token, setToken] = useState<string | null>(null);
+  const [keys, setKeys] = useState<ApiKeySummary[]>([]);
+  const [webhooks, setWebhooks] = useState<WebhookSummary[]>([]);
   const [newKeyName, setNewKeyName] = useState("");
   const [newWebhookUrl, setNewWebhookUrl] = useState("");
-  const [status, setStatus] = useState("");
+  const [revealedKey, setRevealedKey] = useState<string | null>(null);
+  const [status, setStatus] = useState("Loading developer credentials...");
 
   useEffect(() => {
-    const token = getAccessToken();
-    if (!token) return;
-    fetch("http://localhost:8080/api/v1/admin/api-keys", { headers: { Authorization: `Bearer ${token}` } })
-      .then((r) => r.json()).then((d) => Array.isArray(d) && setKeys(d)).catch(() => {});
-    fetch("http://localhost:8080/api/v1/admin/webhooks", { headers: { Authorization: `Bearer ${token}` } })
-      .then((r) => r.json()).then((d) => Array.isArray(d) && setWebhooks(d)).catch(() => {});
+    const accessToken = getAccessToken();
+    setToken(accessToken);
+    if (!accessToken) {
+      setStatus("Sign in to manage API keys and webhooks.");
+      return;
+    }
+    loadAll(accessToken);
   }, []);
 
-  function handleCreateApiKey() {
-    if (!newKeyName.trim()) return;
-    const token = getAccessToken();
-    fetch("http://localhost:8080/api/v1/admin/api-keys", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token ?? ""}` },
-      body: JSON.stringify({ name: newKeyName })
-    })
-      .then((r) => r.json())
-      .then((k) => { setKeys((p) => [...p, k]); setNewKeyName(""); setStatus("New API key generated."); })
-      .catch(() => {
-        setKeys((p) => [...p, { id: `key-${Date.now()}`, name: newKeyName, keyPrefix: `sof_live_${Math.random().toString(36).slice(2, 10)}...`, createdAt: new Date().toISOString().split("T")[0], active: true }]);
-        setNewKeyName("");
-        setStatus("New API key generated.");
-      });
+  async function loadAll(accessToken = token) {
+    if (!accessToken) return;
+    try {
+      const [keyList, webhookList] = await Promise.all([
+        fetchApiKeys(accessToken),
+        fetchWebhooks(accessToken)
+      ]);
+      setKeys(keyList);
+      setWebhooks(webhookList);
+      setStatus("");
+    } catch {
+      setStatus("Unable to load API keys and webhooks.");
+    }
   }
 
-  function handleCreateWebhook() {
-    if (!newWebhookUrl.trim()) return;
-    const token = getAccessToken();
-    fetch("http://localhost:8080/api/v1/admin/webhooks", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token ?? ""}` },
-      body: JSON.stringify({ targetUrl: newWebhookUrl, events: ["document.signed", "document.completed"] })
-    })
-      .then((r) => r.json())
-      .then((w) => { setWebhooks((p) => [...p, w]); setNewWebhookUrl(""); setStatus("Webhook registered."); })
-      .catch(() => {
-        setWebhooks((p) => [...p, { id: `wh-${Date.now()}`, targetUrl: newWebhookUrl, events: ["document.signed", "document.completed"], secretKey: `whsec_${Math.random().toString(36).slice(2, 10)}`, active: true }]);
-        setNewWebhookUrl("");
-        setStatus("Webhook endpoint created.");
-      });
+  async function handleCreateApiKey() {
+    if (!newKeyName.trim() || !token) return;
+    try {
+      const created = await createApiKey(token, newKeyName.trim());
+      setKeys((prev) => [created, ...prev]);
+      setRevealedKey(created.fullKey ?? null);
+      setNewKeyName("");
+      setStatus("New API key generated. Copy the full secret now — it will not be shown again.");
+    } catch {
+      setStatus("Failed to create API key.");
+    }
+  }
+
+  async function handleRevokeKey(id: string) {
+    if (!token) return;
+    try {
+      await revokeApiKey(token, id);
+      setKeys((prev) => prev.filter((k) => k.id !== id));
+      setStatus("API key revoked.");
+    } catch {
+      setStatus("Failed to revoke API key.");
+    }
+  }
+
+  async function handleCreateWebhook() {
+    if (!newWebhookUrl.trim() || !token) return;
+    try {
+      const created = await createWebhook(token, newWebhookUrl.trim(), [
+        "document.signed",
+        "document.completed",
+        "document.rejected"
+      ]);
+      setWebhooks((prev) => [created, ...prev]);
+      setNewWebhookUrl("");
+      setStatus("Webhook subscription registered.");
+    } catch {
+      setStatus("Failed to register webhook.");
+    }
+  }
+
+  async function handleDeleteWebhook(id: string) {
+    if (!token) return;
+    try {
+      await deleteWebhook(token, id);
+      setWebhooks((prev) => prev.filter((w) => w.id !== id));
+      setStatus("Webhook subscription removed.");
+    } catch {
+      setStatus("Failed to remove webhook.");
+    }
   }
 
   return (
@@ -88,6 +112,25 @@ export default function ApiKeysPage() {
 
         {status && <p className="status-line">{status}</p>}
 
+        {revealedKey && (
+          <div className="panel" style={{ marginBottom: 14, borderColor: "var(--accent)" }}>
+            <div className="panel-header">
+              <h2>New Secret Key (shown once)</h2>
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(revealedKey);
+                  setStatus("API key copied to clipboard.");
+                }}
+              >
+                <Copy size={14} /> Copy
+              </button>
+            </div>
+            <code className="mono-text" style={{ wordBreak: "break-all" }}>{revealedKey}</code>
+          </div>
+        )}
+
         {/* API Keys */}
         <div className="panel" style={{ marginBottom: 14 }}>
           <div className="panel-header">
@@ -101,7 +144,12 @@ export default function ApiKeysPage() {
                 onChange={(e) => setNewKeyName(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && handleCreateApiKey()}
               />
-              <button className="panel-action" style={{ background: "var(--accent)", borderColor: "var(--accent)", color: "#fff" }} onClick={handleCreateApiKey}>
+              <button
+                className="panel-action"
+                style={{ background: "var(--accent)", borderColor: "var(--accent)", color: "#fff" }}
+                disabled={!token || !newKeyName.trim()}
+                onClick={handleCreateApiKey}
+              >
                 <Plus size={15} style={{ marginRight: 4 }} /> Generate Key
               </button>
             </div>
@@ -114,6 +162,7 @@ export default function ApiKeysPage() {
                   <th>Secret Token Prefix</th>
                   <th>Created Date</th>
                   <th>Status</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -121,11 +170,16 @@ export default function ApiKeysPage() {
                   <tr key={k.id}>
                     <td><strong>{k.name}</strong></td>
                     <td><code className="mono-text">{k.keyPrefix}</code></td>
-                    <td>{k.createdAt}</td>
-                    <td><span className="status-badge status-active">Active</span></td>
+                    <td>{new Date(k.createdAt).toLocaleDateString()}</td>
+                    <td><span className="status-badge status-active">{k.active ? "Active" : "Revoked"}</span></td>
+                    <td>
+                      <button type="button" className="table-action" title="Revoke key" onClick={() => handleRevokeKey(k.id)}>
+                        <Trash2 size={15} />
+                      </button>
+                    </td>
                   </tr>
                 ))}
-                {!keys.length && <tr><td colSpan={4}>No API keys yet.</td></tr>}
+                {!keys.length && <tr><td colSpan={5}>No API keys yet.</td></tr>}
               </tbody>
             </table>
           </div>
@@ -144,7 +198,12 @@ export default function ApiKeysPage() {
                 onChange={(e) => setNewWebhookUrl(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && handleCreateWebhook()}
               />
-              <button className="panel-action" style={{ background: "var(--accent)", borderColor: "var(--accent)", color: "#fff" }} onClick={handleCreateWebhook}>
+              <button
+                className="panel-action"
+                style={{ background: "var(--accent)", borderColor: "var(--accent)", color: "#fff" }}
+                disabled={!token || !newWebhookUrl.trim()}
+                onClick={handleCreateWebhook}
+              >
                 <Plus size={15} style={{ marginRight: 4 }} /> Add Webhook
               </button>
             </div>
@@ -157,6 +216,7 @@ export default function ApiKeysPage() {
                   <th>Subscribed Events</th>
                   <th>HMAC Secret</th>
                   <th>Status</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -165,13 +225,32 @@ export default function ApiKeysPage() {
                     <td><code className="mono-text">{wh.targetUrl}</code></td>
                     <td>{wh.events.join(", ")}</td>
                     <td><code className="mono-text">{wh.secretKey}</code></td>
-                    <td><span className="status-badge status-active">Active</span></td>
+                    <td><span className="status-badge status-active">{wh.active ? "Active" : "Inactive"}</span></td>
+                    <td>
+                      <button type="button" className="table-action" title="Remove webhook" onClick={() => handleDeleteWebhook(wh.id)}>
+                        <Trash2 size={15} />
+                      </button>
+                    </td>
                   </tr>
                 ))}
-                {!webhooks.length && <tr><td colSpan={4}>No webhooks registered yet.</td></tr>}
+                {!webhooks.length && <tr><td colSpan={5}>No webhooks registered yet.</td></tr>}
               </tbody>
             </table>
           </div>
+        </div>
+
+        <div className="panel" style={{ marginTop: "1rem" }}>
+          <div className="panel-header">
+            <h2>OAuth 2.0 Client Credentials & SDK Quickstart</h2>
+          </div>
+          <p style={{ color: "var(--muted)", marginBottom: "0.75rem" }}>
+            Exchange any active API key for a short-lived OAuth 2.0 Bearer token via <code>POST /api/v1/oauth/token</code> or inspect the OpenAPI spec in <code>/swagger-ui.html</code>.
+          </p>
+          <pre style={{ background: "rgba(15,23,42,0.06)", padding: "0.75rem", borderRadius: 8, overflowX: "auto", fontSize: "0.82rem" }}>
+{`curl -X POST http://localhost:8080/api/v1/oauth/token \\
+  -H "Content-Type: application/json" \\
+  -d '{"grantType":"client_credentials","clientId":"sfx_...","clientSecret":"<YOUR_API_KEY>"}'`}
+          </pre>
         </div>
       </section>
     </AppShell>

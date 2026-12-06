@@ -53,6 +53,15 @@ public class SigningSessionController {
         return signingSessionService.reject(token, comment, resolveIp(request), request.getHeader("User-Agent"));
     }
 
+    @PostMapping("/{token}/approve")
+    public SigningSessionSummary approve(
+            @PathVariable String token,
+            @RequestBody(required = false) RejectRequest body,
+            HttpServletRequest request) {
+        String comment = body != null ? body.comment() : null;
+        return signingSessionService.approve(token, comment, resolveIp(request), request.getHeader("User-Agent"));
+    }
+
     /** Resolves the real client IP, honouring X-Forwarded-For when present. */
     private static String resolveIp(HttpServletRequest request) {
         String forwarded = request.getHeader("X-Forwarded-For");

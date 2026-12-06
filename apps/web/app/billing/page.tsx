@@ -3,50 +3,57 @@
 import { useEffect, useState } from "react";
 import AppShell from "../../components/AppShell";
 import { Check, CreditCard } from "lucide-react";
+import { checkoutPlan, fetchMySubscription, SubscriptionSummary } from "../../lib/api";
 import { getAccessToken } from "../../lib/session";
 
-type Invoice = { invoiceNumber: string; date: string; amount: string; status: string };
-
-type Subscription = {
-  planName: string;
-  status: string;
-  documentsUsed: number;
-  documentQuota: number;
-  renewsAt: string;
-  invoices: Invoice[];
-};
-
-const DEFAULT_SUB: Subscription = {
-  planName: "Business Pro",
-  status: "ACTIVE",
-  documentsUsed: 42,
-  documentQuota: 500,
-  renewsAt: "August 31, 2026",
-  invoices: [
-    { invoiceNumber: "INV-2026-001", date: "2026-07-01", amount: "$29.00", status: "PAID" },
-    { invoiceNumber: "INV-2026-002", date: "2026-08-01", amount: "$29.00", status: "PAID" }
-  ]
-};
-
 export default function BillingPage() {
-  const [subscription, setSubscription] = useState<Subscription>(DEFAULT_SUB);
-  const [checkoutStatus, setCheckoutStatus] = useState("");
+  const [token, setToken] = useState<string | null>(null);
+  const [subscription, setSubscription] = useState<SubscriptionSummary | null>(null);
+  const [checkoutStatus, setCheckoutStatus] = useState("Loading subscription...");
+  const [busyPlan, setBusyPlan] = useState<string | null>(null);
 
   useEffect(() => {
-    const token = getAccessToken();
-    if (!token) return;
-    fetch("http://localhost:8080/api/v1/billing/my-plan", { headers: { Authorization: `Bearer ${token}` } })
-      .then((r) => r.json())
-      .then((d) => { if (d.planName) setSubscription(d); })
-      .catch(() => {});
+    const accessToken = getAccessToken();
+    setToken(accessToken);
+    if (!accessToken) {
+      setCheckoutStatus("Sign in to manage billing.");
+      return;
+    }
+    fetchMySubscription(accessToken)
+      .then((data) => {
+        setSubscription(data);
+        setCheckoutStatus("");
+      })
+      .catch(() => setCheckoutStatus("Unable to load billing details."));
   }, []);
 
-  function handleUpgrade(planId: string) {
-    setCheckoutStatus(`Initializing checkout for ${planId}…`);
-    setTimeout(() => setCheckoutStatus(`Successfully switched to ${planId}.`), 1200);
+  async function handleUpgrade(planId: string) {
+    if (!token) {
+      setCheckoutStatus("Sign in to change your subscription plan.");
+      return;
+    }
+    setBusyPlan(planId);
+    setCheckoutStatus(`Updating subscription to ${planId}...`);
+    try {
+      const res = await checkoutPlan(token, planId);
+      if (res.subscription) {
+        setSubscription(res.subscription);
+      } else {
+        const refreshed = await fetchMySubscription(token);
+        setSubscription(refreshed);
+      }
+      setCheckoutStatus(res.message);
+    } catch {
+      setCheckoutStatus("Failed to update subscription plan.");
+    } finally {
+      setBusyPlan(null);
+    }
   }
 
-  const usedPct = Math.min((subscription.documentsUsed / subscription.documentQuota) * 100, 100);
+  const quota = subscription?.documentQuota ?? 5;
+  const used = subscription?.documentsUsed ?? 0;
+  const usedPct = quota > 0 ? Math.min((used / quota) * 100, 100) : 0;
+  const currentPlanId = subscription?.planId ?? "FREE";
 
   return (
     <AppShell>
@@ -68,24 +75,32 @@ export default function BillingPage() {
           <div className="panel">
             <div className="panel-header">
               <h2>Current Plan</h2>
-              <span className="status-badge status-active">{subscription.status}</span>
+              <span className="status-badge status-active">{subscription?.status ?? "ACTIVE"}</span>
             </div>
-            <p style={{ fontSize: 22, fontWeight: 800, marginBottom: 16 }}>{subscription.planName}</p>
+            <p style={{ fontSize: 22, fontWeight: 800, marginBottom: 16 }}>
+              {subscription?.planName ?? "Free Tier"}
+            </p>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, color: "var(--muted)", marginBottom: 6 }}>
               <span>Document quota used</span>
-              <span><strong style={{ color: "var(--ink)" }}>{subscription.documentsUsed}</strong> / {subscription.documentQuota}</span>
+              <span>
+                <strong style={{ color: "var(--ink)" }}>{used}</strong> / {quota >= 100000 ? "Unlimited" : quota}
+              </span>
             </div>
             <div className="progress-bar">
               <div className="progress-fill" style={{ width: `${usedPct}%` }} />
             </div>
-            <p style={{ fontSize: 13, color: "var(--muted)", marginTop: 10 }}>Auto-renews on {subscription.renewsAt}.</p>
+            <p style={{ fontSize: 13, color: "var(--muted)", marginTop: 10 }}>
+              {subscription?.renewsAt
+                ? `Auto-renews on ${new Date(subscription.renewsAt).toLocaleDateString()}.`
+                : "Monthly billing cycle."}
+            </p>
           </div>
 
           {/* Billing history */}
           <div className="panel">
             <div className="panel-header">
               <h2>Billing History</h2>
-              <span className="pill">{subscription.invoices.length}</span>
+              <span className="pill">{subscription?.invoices.length ?? 0}</span>
             </div>
             <div className="table-wrap">
               <table>
@@ -98,7 +113,7 @@ export default function BillingPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {subscription.invoices.map((inv) => (
+                  {subscription?.invoices.map((inv) => (
                     <tr key={inv.invoiceNumber}>
                       <td><strong>{inv.invoiceNumber}</strong></td>
                       <td>{inv.date}</td>
@@ -106,7 +121,7 @@ export default function BillingPage() {
                       <td><span className="status-badge status-completed">{inv.status}</span></td>
                     </tr>
                   ))}
-                  {!subscription.invoices.length && <tr><td colSpan={4}>No invoices yet.</td></tr>}
+                  {!subscription?.invoices.length && <tr><td colSpan={4}>No invoices yet.</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -128,8 +143,14 @@ export default function BillingPage() {
                 <li><Check size={15} /> Standard eSignature</li>
                 <li><Check size={15} /> Audit Trail logging</li>
               </ul>
-              <button type="button" className="text-button" style={{ width: "100%", justifyContent: "center" }} onClick={() => handleUpgrade("FREE")}>
-                Downgrade to Free
+              <button
+                type="button"
+                className="text-button"
+                style={{ width: "100%", justifyContent: "center" }}
+                disabled={busyPlan !== null || currentPlanId === "FREE"}
+                onClick={() => handleUpgrade("FREE")}
+              >
+                {currentPlanId === "FREE" ? "Active Plan" : busyPlan === "FREE" ? "Switching..." : "Switch to Free"}
               </button>
             </div>
 
@@ -144,8 +165,14 @@ export default function BillingPage() {
                 <li><Check size={15} /> Reusable Agreement Templates</li>
                 <li><Check size={15} /> REST API &amp; Webhooks Access</li>
               </ul>
-              <button type="button" className="panel-action" style={{ width: "100%", justifyContent: "center", background: "var(--accent)", borderColor: "var(--accent)", color: "#fff" }} onClick={() => handleUpgrade("BUSINESS_PRO")}>
-                Active Plan
+              <button
+                type="button"
+                className="panel-action"
+                style={{ width: "100%", justifyContent: "center", background: "var(--accent)", borderColor: "var(--accent)", color: "#fff" }}
+                disabled={busyPlan !== null || currentPlanId === "BUSINESS_PRO"}
+                onClick={() => handleUpgrade("BUSINESS_PRO")}
+              >
+                {currentPlanId === "BUSINESS_PRO" ? "Active Plan" : busyPlan === "BUSINESS_PRO" ? "Switching..." : "Upgrade to Business Pro"}
               </button>
             </div>
 
@@ -159,8 +186,14 @@ export default function BillingPage() {
                 <li><Check size={15} /> Custom Webhooks &amp; Developer SDK</li>
                 <li><Check size={15} /> 99.9% SLA &amp; 24/7 Support</li>
               </ul>
-              <button type="button" className="text-button" style={{ width: "100%", justifyContent: "center" }} onClick={() => handleUpgrade("ENTERPRISE")}>
-                Upgrade to Enterprise
+              <button
+                type="button"
+                className="text-button"
+                style={{ width: "100%", justifyContent: "center" }}
+                disabled={busyPlan !== null || currentPlanId === "ENTERPRISE"}
+                onClick={() => handleUpgrade("ENTERPRISE")}
+              >
+                {currentPlanId === "ENTERPRISE" ? "Active Plan" : busyPlan === "ENTERPRISE" ? "Switching..." : "Upgrade to Enterprise"}
               </button>
             </div>
           </div>

@@ -32,6 +32,9 @@ export function getStoredUser(): StoredUser | null {
 }
 
 export function storeSession(response: AuthResponse) {
+  if (!response.accessToken) {
+    return;
+  }
   localStorage.setItem(TOKEN_KEY, response.accessToken);
   localStorage.setItem(USER_KEY, JSON.stringify(response.user));
   // Write a non-sensitive presence cookie so the middleware can gate routes.

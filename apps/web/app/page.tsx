@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Activity,
+  AlertCircle,
   Bell,
   FileCheck2,
   FileClock,
@@ -15,7 +16,7 @@ import {
   UploadCloud,
   UsersRound
 } from "lucide-react";
-import { DashboardSummary, fetchDashboardSummary } from "../lib/api";
+import { BannerSummary, DashboardSummary, fetchActiveBanners, fetchDashboardSummary, logoutSession } from "../lib/api";
 import { clearSession, getAccessToken, getStoredUser, StoredUser } from "../lib/session";
 import AppShell from "../components/AppShell";
 
@@ -47,6 +48,8 @@ const emptySummary: DashboardSummary = {
 
 export default function Home() {
   const [summary, setSummary] = useState<DashboardSummary>(emptySummary);
+  const [banners, setBanners] = useState<BannerSummary[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
   const [user, setUser] = useState<StoredUser | null>(null);
   const [status, setStatus] = useState("Loading dashboard...");
 
@@ -68,6 +71,10 @@ export default function Home() {
       .catch(() => {
         setStatus("Unable to load dashboard. Sign in again or start the API.");
       });
+
+    fetchActiveBanners(token)
+      .then(setBanners)
+      .catch(() => {});
   }, []);
 
   const metrics = useMemo(
@@ -75,12 +82,17 @@ export default function Home() {
       { label: "Total documents", value: String(summary.totalDocuments), icon: FileCheck2 },
       { label: "Pending signatures", value: String(summary.pendingSignatures), icon: FileClock },
       { label: "Completed", value: String(summary.completedDocuments), icon: ShieldCheck },
+      { label: "Expired requests", value: String(summary.expiredRequests), icon: AlertCircle },
       { label: "Storage used", value: summary.storageUsage, icon: Gauge }
     ],
     [summary]
   );
 
-  function signOut() {
+  async function signOut() {
+    const token = getAccessToken();
+    if (token) {
+      await logoutSession(token);
+    }
     clearSession();
     window.location.href = "/login";
   }
@@ -94,18 +106,41 @@ export default function Home() {
             <h1>Document lifecycle command center</h1>
           </div>
           <div className="topbar-actions">
-            <label className="search">
+            <form
+              className="search"
+              onSubmit={(e) => {
+                e.preventDefault();
+                window.location.href = searchQuery.trim()
+                  ? `/documents?q=${encodeURIComponent(searchQuery.trim())}`
+                  : "/documents";
+              }}
+            >
               <Search size={16} />
-              <input placeholder="Search documents, users, templates" />
-            </label>
-            <button aria-label="Notifications" className="icon-button">
+              <input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search documents, users, templates"
+              />
+            </form>
+            <a href="/security" aria-label="Notifications & Security" className="icon-button">
               <Bell size={18} />
-            </button>
+            </a>
             {user
               ? <button className="text-button" onClick={signOut}>Sign out</button>
               : <a className="text-button" href="/login">Sign in</a>}
           </div>
         </header>
+
+        {banners.map((banner) => (
+          <div
+            key={banner.id}
+            className="panel"
+            style={{ marginBottom: "1rem", borderLeft: "4px solid var(--accent)" }}
+          >
+            <strong>{banner.title}</strong>
+            <p style={{ marginTop: "0.25rem", color: "var(--muted)" }}>{banner.message}</p>
+          </div>
+        ))}
 
         <p className="status-line">{status}</p>
 

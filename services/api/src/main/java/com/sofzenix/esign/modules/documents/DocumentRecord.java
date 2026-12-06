@@ -138,6 +138,15 @@ public class DocumentRecord {
         this.version++;
     }
 
+    public void updateVersion(String storageKey, String checksumSha256, long sizeBytes, String fileName, String contentType) {
+        this.storageKey = storageKey;
+        this.checksumSha256 = checksumSha256;
+        this.sizeBytes = sizeBytes;
+        this.fileName = fileName;
+        this.contentType = contentType;
+        this.version++;
+    }
+
     public void archive() {
 
         status = DocumentStatus.ARCHIVED;

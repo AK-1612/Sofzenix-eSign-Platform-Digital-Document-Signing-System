@@ -2,6 +2,7 @@ package com.sofzenix.esign.modules.signatures;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import com.sofzenix.esign.modules.audit.AuditEventType;
@@ -12,6 +13,7 @@ import com.sofzenix.esign.modules.documents.DocumentRecord;
 import com.sofzenix.esign.modules.documents.DocumentStorage;
 import com.sofzenix.esign.modules.documents.StoredDocument;
 import com.sofzenix.esign.modules.notifications.EmailNotificationService;
+import com.sofzenix.esign.modules.webhooks.WebhookService;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,6 +29,7 @@ public class SigningSessionService {
     private final DocumentStorage documentStorage;
     private final PdfSignatureStamper signatureStamper;
     private final EmailNotificationService emailNotificationService;
+    private final WebhookService webhookService;
 
     public SigningSessionService(
             SigningSessionTokenRepository tokenRepository,
@@ -36,7 +39,8 @@ public class SigningSessionService {
             AuditService auditService,
             DocumentStorage documentStorage,
             PdfSignatureStamper signatureStamper,
-            EmailNotificationService emailNotificationService) {
+            EmailNotificationService emailNotificationService,
+            WebhookService webhookService) {
         this.tokenRepository = tokenRepository;
         this.recipientRepository = recipientRepository;
         this.signingTokenRepository = signingTokenRepository;
@@ -45,6 +49,7 @@ public class SigningSessionService {
         this.documentStorage = documentStorage;
         this.signatureStamper = signatureStamper;
         this.emailNotificationService = emailNotificationService;
+        this.webhookService = webhookService;
     }
 
     @Transactional(readOnly = true)
@@ -127,6 +132,18 @@ public class SigningSessionService {
                 AuditEventType.SIGNER_SIGNED_DOCUMENT, "document",
                 req.getDocument().getId(),
                 ipAddress, userAgent);
+
+        webhookService.dispatchEvent(req.getOrganization().getId(), "document.signed", Map.of(
+                "requestId", req.getId().toString(),
+                "documentId", req.getDocument().getId().toString(),
+                "recipientEmail", recipient.getEmail(),
+                "verificationCode", verificationCode));
+        if (req.getStatus() == SignatureRequestStatus.COMPLETED) {
+            webhookService.dispatchEvent(req.getOrganization().getId(), "document.completed", Map.of(
+                    "requestId", req.getId().toString(),
+                    "documentId", req.getDocument().getId().toString(),
+                    "fileName", req.getDocument().getFileName()));
+        }
         return SigningSessionSummary.from(recipient);
     }
 
@@ -154,6 +171,33 @@ public class SigningSessionService {
                 AuditEventType.SIGNER_REJECTED_DOCUMENT, "document",
                 req.getDocument().getId(),
                 ipAddress, userAgent);
+        webhookService.dispatchEvent(req.getOrganization().getId(), "document.rejected", Map.of(
+                "requestId", req.getId().toString(),
+                "documentId", req.getDocument().getId().toString(),
+                "recipientEmail", recipient.getEmail(),
+                "comment", comment != null ? comment : ""));
+        return SigningSessionSummary.from(recipient);
+    }
+
+    @Transactional
+    public SigningSessionSummary approve(String token, String comment, String ipAddress, String userAgent) {
+        SigningSessionTokenRecord sessionToken = requireActiveToken(token);
+        SignatureRecipientRecord recipient = sessionToken.getRecipient();
+        enforceSequentialOrder(recipient);
+        recipient.markSigned(comment != null && !comment.isBlank() ? comment : "Approved");
+        sessionToken.markUsed();
+        SignatureRequestRecord req = recipient.getRequest();
+        updateRequestStatus(req);
+
+        auditService.record(
+                req.getOrganization(), null,
+                AuditEventType.SIGNER_APPROVED_DOCUMENT, "document",
+                req.getDocument().getId(),
+                ipAddress, userAgent);
+        webhookService.dispatchEvent(req.getOrganization().getId(), "document.approved", Map.of(
+                "requestId", req.getId().toString(),
+                "documentId", req.getDocument().getId().toString(),
+                "recipientEmail", recipient.getEmail()));
         return SigningSessionSummary.from(recipient);
     }
 

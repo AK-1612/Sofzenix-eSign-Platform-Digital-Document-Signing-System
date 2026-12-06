@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { FileSignature, PenTool, ShieldCheck, XCircle } from "lucide-react";
 import {
+  approveSigningSession,
   completeSigningSession,
   fetchSigningSession,
   rejectSigningSession,
@@ -52,6 +53,20 @@ export default function SignPage() {
     } finally {
       setBusy(false);
       setIsModalOpen(false);
+    }
+  }
+
+  async function handleApprove() {
+    setBusy(true);
+    setStatus("Approving document...");
+    try {
+      const value = await approveSigningSession(params.token, "Approved");
+      setSession(value);
+      setStatus("Document approved!");
+    } catch {
+      setStatus("Unable to approve signing session.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -149,10 +164,20 @@ export default function SignPage() {
               type="button"
               className="primary-button full-width"
               onClick={() => setIsModalOpen(true)}
-              disabled={!session || busy || isSigned}
+              disabled={!session || busy || isSigned || isRejected}
             >
               <PenTool size={18} />
               {isSigned ? "Signed & Locked" : "Create & Place Signature"}
+            </button>
+
+            <button
+              type="button"
+              className="secondary-button full-width"
+              onClick={handleApprove}
+              disabled={!session || busy || isSigned || isRejected}
+            >
+              <ShieldCheck size={18} />
+              Approve Document
             </button>
 
             {showRejectBox ? (

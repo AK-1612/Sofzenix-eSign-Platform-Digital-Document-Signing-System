@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import com.sofzenix.esign.modules.auth.AuthenticatedUser;
 import com.sofzenix.esign.modules.documents.DocumentService.DocumentSummary;
+import com.sofzenix.esign.modules.documents.DocumentService.DocumentVersionSummary;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -30,8 +31,10 @@ public class DocumentController {
     }
 
     @GetMapping
-    public List<DocumentSummary> listDocuments(@AuthenticationPrincipal AuthenticatedUser actor) {
-        return documentService.list(actor);
+    public List<DocumentSummary> listDocuments(
+            @AuthenticationPrincipal AuthenticatedUser actor,
+            @RequestParam(value = "q", required = false) String query) {
+        return documentService.list(actor, query);
     }
 
     @PostMapping
@@ -40,6 +43,22 @@ public class DocumentController {
             @AuthenticationPrincipal AuthenticatedUser actor,
             @RequestParam("file") MultipartFile file) {
         return documentService.upload(actor, file);
+    }
+
+    @GetMapping("/{id}/versions")
+    public List<DocumentVersionSummary> listVersions(
+            @AuthenticationPrincipal AuthenticatedUser actor,
+            @PathVariable UUID id) {
+        return documentService.listVersions(actor, id);
+    }
+
+    @PostMapping("/{id}/versions")
+    @ResponseStatus(HttpStatus.CREATED)
+    public DocumentSummary uploadVersion(
+            @AuthenticationPrincipal AuthenticatedUser actor,
+            @PathVariable UUID id,
+            @RequestParam("file") MultipartFile file) {
+        return documentService.uploadVersion(actor, id, file);
     }
 
     @GetMapping("/{id}/content")
@@ -55,7 +74,6 @@ public class DocumentController {
     }
 
     @PutMapping("/{id}/archive")
-
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void archiveDocument(
             @AuthenticationPrincipal AuthenticatedUser actor,

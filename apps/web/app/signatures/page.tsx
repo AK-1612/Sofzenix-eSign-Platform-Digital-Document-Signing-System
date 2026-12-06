@@ -1,12 +1,14 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { FileSignature, RefreshCw, Send } from "lucide-react";
+import { Bell, Copy, FileSignature, RefreshCw, Send, ShieldCheck } from "lucide-react";
 import {
   createSignatureRequest,
   DocumentSummary,
   fetchDocuments,
   fetchSignatureRequests,
+  RecipientSummary,
+  sendSigningReminder,
   SignatureRequestSummary,
   SigningMode
 } from "../../lib/api";
@@ -19,6 +21,7 @@ export default function SignaturesPage() {
   const [token, setToken] = useState<string | null>(null);
   const [documents, setDocuments] = useState<DocumentSummary[]>([]);
   const [requests, setRequests] = useState<SignatureRequestSummary[]>([]);
+  const [createdLinks, setCreatedLinks] = useState<Array<{ name: string; email: string; token: string }>>([]);
   const [documentId, setDocumentId] = useState("");
   const [signingMode, setSigningMode] = useState<SigningMode>("SINGLE_SIGNER");
   const [firstName, setFirstName] = useState("");
@@ -39,9 +42,7 @@ export default function SignaturesPage() {
   }, []);
 
   async function loadData(accessToken = token) {
-    if (!accessToken) {
-      return;
-    }
+    if (!accessToken) return;
     try {
       const [nextDocuments, nextRequests] = await Promise.all([
         fetchDocuments(accessToken),
@@ -65,22 +66,40 @@ export default function SignaturesPage() {
 
     const recipients = [
       { name: firstName, email: firstEmail, signingOrder: 1 },
-      ...(signingMode === "SINGLE_SIGNER" || !secondName || !secondEmail ? [] : [{ name: secondName, email: secondEmail, signingOrder: 2 }])
+      ...(signingMode === "SINGLE_SIGNER" || !secondName || !secondEmail
+        ? []
+        : [{ name: secondName, email: secondEmail, signingOrder: 2 }])
     ];
 
     setSubmitting(true);
     setStatus("Creating signature request...");
     try {
-      await createSignatureRequest(token, { documentId, signingMode, recipients });
+      const created = await createSignatureRequest(token, { documentId, signingMode, recipients });
+      const links = created.recipients
+        .filter((r) => Boolean(r.signingToken))
+        .map((r) => ({ name: r.name, email: r.email, token: r.signingToken as string }));
+      setCreatedLinks(links);
       setFirstName("");
       setFirstEmail("");
       setSecondName("");
       setSecondEmail("");
       await loadData(token);
+      setStatus("Signature request created. Share the signing link(s) below.");
     } catch {
       setStatus("Request creation failed. Check the document and recipient fields.");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleReminder(requestId: string, recipient: RecipientSummary) {
+    if (!token) return;
+    setStatus(`Sending reminder to ${recipient.email}...`);
+    try {
+      const res = await sendSigningReminder(token, requestId, recipient.email);
+      setStatus(res.signingLink ? `${res.message} — Fresh link: ${res.signingLink}` : res.message);
+    } catch {
+      setStatus(`Failed to send reminder to ${recipient.email}.`);
     }
   }
 
@@ -100,6 +119,38 @@ export default function SignaturesPage() {
         </header>
 
         <p className="status-line">{status}</p>
+
+        {createdLinks.length > 0 && (
+          <div className="panel" style={{ marginBottom: 14, borderColor: "var(--accent)" }}>
+            <div className="panel-header">
+              <h2>Generated Signing Links</h2>
+            </div>
+            <div className="stack-list">
+              {createdLinks.map((link) => {
+                const path = `/sign/${link.token}`;
+                return (
+                  <div key={link.token} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+                    <span>
+                      <strong>{link.name}</strong> ({link.email}):{" "}
+                      <a href={path}>{path}</a>
+                    </span>
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => {
+                        const fullUrl = `${window.location.origin}${path}`;
+                        navigator.clipboard?.writeText(fullUrl);
+                        setStatus(`Copied link for ${link.name}.`);
+                      }}
+                    >
+                      <Copy size={14} /> Copy link
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <section className="content-grid">
           <form className="panel form-grid" onSubmit={submit}>
@@ -161,10 +212,32 @@ export default function SignaturesPage() {
                     <span>{request.status} · {request.recipients.length} recipient(s)</span>
                   </div>
                   {request.recipients.map((recipient) => (
-                    <p key={recipient.id}>
-                      {recipient.name} · {recipient.status}
-                      {recipient.signingToken ? <a href={`/sign/${recipient.signingToken}`}> Open signer link</a> : null}
-                    </p>
+                    <div key={recipient.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginTop: 6 }}>
+                      <span>
+                        {recipient.name} ({recipient.email}) · <strong>{recipient.status}</strong>
+                      </span>
+                      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                        {(recipient.status === "PENDING" || recipient.status === "VIEWED") && (
+                          <button
+                            type="button"
+                            className="text-button"
+                            onClick={() => handleReminder(request.id, recipient)}
+                          >
+                            <Bell size={13} /> Remind
+                          </button>
+                        )}
+                        {recipient.status === "SIGNED" && (
+                          <a className="text-button" href={`/verify/SOF-${recipient.id.slice(0, 8).toUpperCase()}`}>
+                            <ShieldCheck size={13} /> Verify
+                          </a>
+                        )}
+                        {recipient.signingToken && (
+                          <a className="text-button" href={`/sign/${recipient.signingToken}`}>
+                            Open signer link
+                          </a>
+                        )}
+                      </div>
+                    </div>
                   ))}
                 </article>
               ))}

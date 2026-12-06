@@ -11,6 +11,8 @@ public interface DocumentRepository extends JpaRepository<DocumentRecord, UUID> 
 
     List<DocumentRecord> findByOrganization_IdOrderByUploadedAtDesc(UUID organizationId);
 
+    List<DocumentRecord> findByOrganization_IdAndFileNameContainingIgnoreCaseOrderByUploadedAtDesc(UUID organizationId, String query);
+
     long countByOrganization_Id(UUID organizationId);
 
     long countByOrganization_IdAndStatus(UUID organizationId, DocumentStatus status);

@@ -3,48 +3,54 @@
 import { useEffect, useState } from "react";
 import AppShell from "../../components/AppShell";
 import { Download, FileCheck2, FileClock, TrendingUp, XCircle } from "lucide-react";
+import { exportReportCsv, fetchReportSummary, MonthlyMetric } from "../../lib/api";
 import { getAccessToken } from "../../lib/session";
 
-const MONTHLY_DATA = [
-  { month: "Jan", total: 12, completed: 10 },
-  { month: "Feb", total: 18, completed: 16 },
-  { month: "Mar", total: 25, completed: 22 },
-  { month: "Apr", total: 30, completed: 27 },
-  { month: "May", total: 28, completed: 24 },
-  { month: "Jun", total: 29, completed: 19 }
-];
-
-const MAX_VAL = Math.max(...MONTHLY_DATA.map((m) => m.total));
-
 export default function ReportsPage() {
-  const [metrics, setMetrics] = useState({ total: 142, completed: 118, pending: 19, rejected: 5 });
+  const [token, setToken] = useState<string | null>(null);
+  const [metrics, setMetrics] = useState({ total: 0, completed: 0, pending: 0, rejected: 0, rate: 0 });
+  const [monthlyData, setMonthlyData] = useState<MonthlyMetric[]>([]);
+  const [status, setStatus] = useState("Loading report metrics...");
 
   useEffect(() => {
-    const token = getAccessToken();
-    if (!token) return;
-    fetch("http://localhost:8080/api/v1/reports/summary", { headers: { Authorization: `Bearer ${token}` } })
-      .then((r) => r.json())
+    const accessToken = getAccessToken();
+    setToken(accessToken);
+    if (!accessToken) {
+      setStatus("Sign in to view organization reports.");
+      return;
+    }
+    fetchReportSummary(accessToken)
       .then((d) => {
-        if (d.totalDocuments) setMetrics({ total: d.totalDocuments, completed: d.completedSignatures, pending: d.pendingSignatures, rejected: d.rejectedRequests });
+        setMetrics({
+          total: d.totalDocuments,
+          completed: d.completedSignatures,
+          pending: d.pendingSignatures,
+          rejected: d.rejectedRequests,
+          rate: d.completionRatePercent
+        });
+        setMonthlyData(d.monthlyMetrics ?? []);
+        setStatus("");
       })
-      .catch(() => {});
+      .catch(() => setStatus("Unable to load report metrics."));
   }, []);
 
-  function handleExportCsv() {
-    const token = getAccessToken();
-    fetch("http://localhost:8080/api/v1/reports/export", { headers: { Authorization: `Bearer ${token ?? ""}` } })
-      .then((r) => r.blob())
-      .then((blob) => {
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = "organization-esign-report.csv";
-        a.click();
-      })
-      .catch(() => {});
+  async function handleExportCsv() {
+    if (!token) return;
+    try {
+      const blob = await exportReportCsv(token);
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "organization-esign-report.csv";
+      a.click();
+      window.URL.revokeObjectURL(url);
+    } catch {
+      setStatus("Failed to export CSV report.");
+    }
   }
 
-  const completionRate = metrics.total > 0 ? ((metrics.completed / metrics.total) * 100).toFixed(1) : "0.0";
+  const maxVal = Math.max(1, ...monthlyData.map((m) => Math.max(m.total, m.completed)));
+  const completionRate = metrics.rate.toFixed(1);
 
   return (
     <AppShell>
@@ -55,13 +61,20 @@ export default function ReportsPage() {
             <h1>Analytics &amp; Reports</h1>
           </div>
           <div className="topbar-actions">
-            <button className="panel-action" style={{ background: "var(--accent)", borderColor: "var(--accent)", color: "#fff", gap: 6, display: "flex", alignItems: "center" }} onClick={handleExportCsv}>
+            <button
+              className="panel-action"
+              style={{ background: "var(--accent)", borderColor: "var(--accent)", color: "#fff", gap: 6, display: "flex", alignItems: "center" }}
+              disabled={!token}
+              onClick={handleExportCsv}
+            >
               <Download size={16} /> Export CSV
             </button>
           </div>
         </header>
 
-        {/* Metric cards — reuse the same metrics-grid pattern from dashboard */}
+        {status && <p className="status-line">{status}</p>}
+
+        {/* Metric cards */}
         <section className="metrics-grid" aria-label="Report summary" style={{ marginBottom: 14 }}>
           <article className="metric-card">
             <FileCheck2 size={20} />
@@ -92,9 +105,9 @@ export default function ReportsPage() {
               <h2>Monthly Document Velocity</h2>
             </div>
             <div className="velocity-chart">
-              {MONTHLY_DATA.map((m) => {
-                const totalPct = Math.round((m.total / MAX_VAL) * 100);
-                const completedPct = Math.round((m.completed / MAX_VAL) * 100);
+              {monthlyData.map((m) => {
+                const totalPct = Math.round((m.total / maxVal) * 100);
+                const completedPct = Math.round((m.completed / maxVal) * 100);
                 return (
                   <div key={m.month} className="velocity-col">
                     <div className="velocity-bars-wrap">
@@ -105,6 +118,7 @@ export default function ReportsPage() {
                   </div>
                 );
               })}
+              {!monthlyData.length && <p style={{ color: "var(--muted)" }}>No monthly activity yet.</p>}
             </div>
             <div className="chart-legend">
               <span className="legend-dot legend-dot--total" /> Total
@@ -118,12 +132,10 @@ export default function ReportsPage() {
             </div>
             <div style={{ textAlign: "center", padding: "28px 0" }}>
               <strong style={{ fontSize: 52, color: "var(--accent)" }}>{completionRate}%</strong>
-              <p style={{ color: "var(--muted)", marginTop: 8 }}>of sent requests were signed</p>
+              <p style={{ color: "var(--muted)", marginTop: 8 }}>
+                {metrics.completed} of {metrics.total} documents completed
+              </p>
             </div>
-            <div className="progress-bar">
-              <div className="progress-fill" style={{ width: `${completionRate}%` }} />
-            </div>
-            <p style={{ color: "var(--muted)", fontSize: 13, marginTop: 8 }}>Based on {metrics.total} documents this period</p>
           </div>
         </div>
       </section>
